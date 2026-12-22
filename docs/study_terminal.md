@@ -1,0 +1,80 @@
+# UZA · terminal voor de revisie
+
+Gebruik dit pakket op de Linux-hoofd-VM van het onderzoek. Het start geen VM, GPU, training of netwerkdienst. De standaardopdracht controleert alleen bestanden, modelversies en de Python-omgeving. De analyses verwerken nota’s binnen de VM. Houd patiëntgegevens, uitvoer per nota, foutlogboeken en klinische gewichten daar.
+
+## 1. Sessie voorbereiden
+
+1. Start alleen de UZA-hoofd-VM voor het afgesproken werkmoment. Open je gebruikelijke Citrix-werkplek en maak daar verbinding met de Linux-hoofd-VM.
+2. Download UZA-revisie-bestanden.zip vanuit je eigen Drive naar de Linux-VM voor de aanvullende CPU-proef. Een download in de Windows-sessie is niet automatisch beschikbaar in Linux. Gebruik alleen de toegelaten overdracht. Werk buiten Drive of andere gesynchroniseerde mappen.
+3. Haal de code via GitHub in een nieuwe map. Het oude project met de evaluatiegegevens blijft intact. Deze stap gebruikt uitsluitend de openbare code.
+
+```bash
+werkmap=$(mktemp -d "$HOME/meddeid-code.XXXXXXXX") &&
+cd "$werkmap" &&
+git clone --branch experiment/vm-revision --single-branch https://github.com/stighellemans/deid-battery.git &&
+git clone https://github.com/stighellemans/deid-schema.git &&
+git -C deid-schema switch --detach cfa99eb04e7884a13e05df27f942fa03855f4209 &&
+cd deid-battery &&
+bash scripts/study_terminal.sh check
+```
+
+Open voor de aanvullende proef het afzonderlijke gegevenspakket in een nieuwe privémap. Pas het pad naar Downloads aan waar nodig. Blijf in dezelfde terminal.
+
+```bash
+middelen=$(mktemp -d "$HOME/meddeid-bestanden.XXXXXXXX") &&
+unzip -q "$HOME/Downloads/UZA-revisie-bestanden.zip" -d "$middelen" &&
+export DEID_ASSETS="$middelen/meddeid-uza-assets" &&
+bash scripts/study_terminal.sh check
+```
+
+## 2. Inventaris beoordelen
+
+Het bronpad is standaard `$HOME/Desktop/admin/deid-battery`. De opdracht gebruikt de bestaande Python-omgeving in die map of anders python3. Wijzig bij een afwijkende installatie alleen de juiste variabele in deze terminal.
+
+```bash
+export DEID_ROOT="$HOME/Desktop/admin/deid-battery"
+export DEID_PYTHON="$DEID_ROOT/.venv/bin/python"
+bash scripts/study_terminal.sh check
+```
+
+- Een 1 betekent aanwezig. Een 0 betekent afwezig. Bij `check` worden geen nota’s geopend. Een aanwezig bestand moet tijdens de analyse nog inhoudelijk worden gecontroleerd.
+- Voor `saved` zijn input en bundle nodig. Bij synthetic en uza moet final of raw beschikbaar zijn. Er mogen geen twee afzonderlijke uitvoermappen voor hetzelfde systeem bestaan. De historische paden out/runs/MODEL en out/MODEL worden herkend.
+- Voor `curve` en `full` zijn ook PyTorch en Transformers in de goedgekeurde omgeving nodig. De regel modelhash geeft alleen herkende modellen. Zowel de oude namen uza_model.pt en synth_model.pt als model.pt en best.pt worden gecontroleerd. De UZA-gewichten blijven op hun oorspronkelijke locatie.
+- Het afzonderlijke gegevenspakket levert matched.pt met de synthetische gewichten voor 4.470 nota’s en de tokenizer met configuratie. Als die apart staan, gebruik dan DEID_MATCHED en DEID_ENCODER met absolute paden. Het programma installeert of downloadt niets.
+
+## 3. Heranalyse in volgorde van prioriteit
+
+Begin met de opgeslagen uitvoer. De basisanalyse vereist Python 3.10 of hoger, NumPy en PyYAML.
+
+```bash
+bash scripts/study_terminal.sh saved
+```
+
+Dit berekent de oorspronkelijke schattingen voor de aanwezige modellen, precisie, dekking per categorie en per nota, gepaarde intervallen, de beschikbare tussenstappen en datum- en leeftijdsvervangingen. Controleer of alle negen systemen vermeld zijn. Alleen als de oorspronkelijke detailtellingen en bootstrapreferentie aanwezig zijn, kun je ook de tellingen onafhankelijk controleren.
+
+```bash
+bash scripts/study_terminal.sh counts
+```
+
+Als de juiste gewichten beschikbaar zijn, kies daarna **één** van deze opdrachten.
+
+| Opdracht | Aanvullende berekening op CPU |
+|---|---|
+| `bash scripts/study_terminal.sh curve` | De oorspronkelijke modellen synthetic en uza, negen instellingen per model en alle 81 combinaties. |
+| `bash scripts/study_terminal.sh full` | Dezelfde curven plus de evaluatie van het synthetische model met 4.470 nota’s. |
+
+Beide opdrachten controleren ook de uitkomsten uit de oorspronkelijke proef. De aanvullende vergelijking van de naamvariaties onder R3.4 valt hierbuiten. Laat de terminal open tot de melding Klaar. Code 0 betekent voltooid. Na een onderbreking maakt een nieuwe opdracht een nieuwe map.
+
+## 4. Resultaten controleren en afsluiten
+
+Elke opdracht met berekeningen toont een willekeurige werkmap onder `~/meddeid-revision-results`. Alleen het bestand **done.json direct in die map** bevestigt voltooiing. Een summary.json onder review is een tussenstap. Bij een fout blijft de bestaande bron onaangeroerd. Deel voor hulp alleen de vaste statusmelding en de naam van de stap.
+
+- In private staan gevoelige scores en uitvoer per nota. Deze map blijft volledig binnen de VM.
+- In review staan lokale rapporten. Controleer de oorspronkelijke tellingen, de referentiecontrole in done.json, ontbrekende systemen en kleine aantallen.
+- Een ontbrekend bootstrapbestand beperkt de controle tot de geprogrammeerde referentietellingen. Een afwijking bij de controle vraagt eerst onderzoek naar de bronversie. Bij counts worden alleen de kerntellingen aan de vaste referentie getoetst.
+- Er is geen automatische vrijgave. Verplaats alleen expliciet toegestane aggregaten na lokale controle. Upload nooit de hele werkmap.
+- Controleer na afloop dat alle processen klaar zijn. Meld af en geef de door jou gestarte Azure-machine vrij. Controleer in Azure de status **Deallocated**. Wie alleen Citrix afsluit, laat de VM draaien.
+
+## Gescheiden huisartsomgeving
+
+De huisarts-VM gebruikte Google Cloud via IAP. Op die VM kan dezelfde codeversie met `DEID_SITE=primary-care bash scripts/study_terminal.sh check` worden gebruikt, gevolgd door saved of counts. Bronpad standaard `$HOME/Desktop/deid-battery`. Gebruik voor deze heranalyse alleen daar toegelaten bestanden. Neem de klinische UZA-gewichten nooit mee. Stop de huisarts-VM na gebruik en controleer de status TERMINATED.

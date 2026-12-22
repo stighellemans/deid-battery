@@ -135,3 +135,32 @@ def test_predicted_export_rejects_uncontrolled_source_id(tmp_path: Path):
         assert "source ids" in str(error)
     else:
         raise AssertionError("unsafe source id was accepted")
+
+
+def test_protocol_comparison_requires_both_complete_runs(tmp_path):
+    import pytest
+    from deid_battery.study import Benchmark
+    from deid_battery.study_replacements import compare
+    from deid_battery.schema import write_by_doc
+
+    date = dict(begin=0, end=10, label="Date", text="15/01/2025")
+    (tmp_path / "reference_items.jsonl").write_text(
+        json.dumps(
+            dict(item_kind="gold", document_id="private", item_id="a", gold=date)
+        )
+    )
+    (tmp_path / "input").write_text(
+        json.dumps(dict(doc_id="private", text=date["text"]))
+    )
+    bench = Benchmark.load(tmp_path / "input", tmp_path, 1, True)
+    paths = {"synthetic": tmp_path / "a", "uza": tmp_path / "b"}
+    write_by_doc(paths["synthetic"], {"private": [date]})
+    write_by_doc(paths["uza"], {"private": [dict(date, label="Name:Patient")]})
+    report = compare(bench, tmp_path, paths)
+    assert "private" not in json.dumps(report)
+    assert report["systems"]["synthetic"]["summary"][0]["end_to_end_valid"] == 1
+    row = report["systems"]["uza"]["summary"][0]
+    assert row["single_cover"] == 1 and row["correct_label_and_cover"] == 0
+    write_by_doc(paths["uza"], {"other": []})
+    with pytest.raises(ValueError):
+        compare(bench, tmp_path, paths)

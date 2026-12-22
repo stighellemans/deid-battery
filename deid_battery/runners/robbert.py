@@ -167,7 +167,7 @@ def run(docs, params):
 
     device = _device(params.get("device"))
     payload = torch.load(str(Path(params["checkpoint"]).expanduser()),
-                         map_location="cpu", weights_only=False)
+                         map_location="cpu", weights_only=params.get("weights_only", False))
     state = payload["model_state_dict"] if isinstance(payload, dict) and "model_state_dict" in payload else payload
     num_bio = int(state["bio_classifier.weight"].shape[0])
     num_ent = int(state["label_classifier.weight"].shape[0])
@@ -183,6 +183,8 @@ def run(docs, params):
     base_model_commit = params.get("base_model_commit", params.get("base_revision"))
     if base_model_commit:
         base_kwargs["revision"] = base_model_commit
+    if params.get("local_encoder"):
+        base_kwargs["local_files_only"] = True
     tok = AutoTokenizer.from_pretrained(
         base, use_fast=True, add_prefix_space=True, **base_kwargs
     )
@@ -199,9 +201,10 @@ def run(docs, params):
         def __init__(self):
             super().__init__()
             cfg = AutoConfig.from_pretrained(base, **base_kwargs)
-            self.encoder = AutoModel.from_pretrained(
-                base, config=cfg, **base_kwargs
-            )
+            # A full checkpoint supplies every encoder weight. A local
+            # config/tokenizer snapshot suffices for offline experiments.
+            self.encoder = (AutoModel.from_config(cfg) if params.get("local_encoder")
+                            else AutoModel.from_pretrained(base, config=cfg, **base_kwargs))
             h = int(cfg.hidden_size)
             self.dropout = torch.nn.Dropout(float(getattr(cfg, "hidden_dropout_prob", 0.1)))
             self.bio_classifier = torch.nn.Linear(h, num_bio)
@@ -232,6 +235,14 @@ def run(docs, params):
     pad_id = tok.pad_token_id if tok.pad_token_id is not None else 0
     setup_seconds = elapsed_since(setup_started)
 
+    def decode(doc, offs, bio_sum, ent_sum, cnt, record):
+        cnt[cnt == 0] = 1
+        logits = bio_sum / cnt[:, None]
+        pe = (ent_sum / cnt[:, None]).argmax(1)
+        if record and params.get("_score_sink"):
+            params["_score_sink"](doc, offs, logits, pe)
+        return _decode(logits.argmax(1), pe, offs, doc["text"], bio_labels, ent_labels, bio_o)
+
     def infer_unbatched(run_docs, *, record):
         results = {}
         iterator = track(run_docs, params) if record else run_docs
@@ -241,6 +252,8 @@ def run(docs, params):
             ids, offs = enc["input_ids"], [tuple(x) for x in enc["offset_mapping"]]
             n = len(ids)
             if n == 0:
+                if record and params.get("_score_sink"):
+                    params["_score_sink"](d, [], np.empty((0, num_bio)), np.empty(0))
                 results[d["doc_id"]] = []
                 if record:
                     ckpt.record(d["doc_id"], [])
@@ -257,10 +270,7 @@ def run(docs, params):
                     bio_sum[s:e] += bl[0].cpu().numpy()[~mask]
                     ent_sum[s:e] += ll[0].cpu().numpy()[~mask]
                     cnt[s:e] += 1
-            cnt[cnt == 0] = 1
-            pb = (bio_sum / cnt[:, None]).argmax(1)
-            pe = (ent_sum / cnt[:, None]).argmax(1)
-            spans = _decode(pb, pe, offs, text, bio_labels, ent_labels, bio_o)
+            spans = decode(d, offs, bio_sum, ent_sum, cnt, record)
             results[d["doc_id"]] = spans
             if record:
                 ckpt.record(d["doc_id"], spans)
@@ -282,7 +292,7 @@ def run(docs, params):
             bl, ll = model(input_ids=inp.to(device), attention_mask=att.to(device))
         return bl.cpu().numpy(), ll.cpu().numpy()
 
-    def _results(run_docs):
+    def _results(run_docs, record):
         active_batch_size = batch_size
         for gi in range(0, len(run_docs), batch_docs):
             group = run_docs[gi:gi + batch_docs]
@@ -319,16 +329,15 @@ def run(docs, params):
             for d, n, offs in prepared:
                 bio_sum, ent_sum, cnt = acc[d["doc_id"]]
                 if n == 0:
+                    if record and params.get("_score_sink"):
+                        params["_score_sink"](d, [], np.empty((0, num_bio)), np.empty(0))
                     yield d["doc_id"], []
                     continue
-                cnt[cnt == 0] = 1
-                pb = (bio_sum / cnt[:, None]).argmax(1)
-                pe = (ent_sum / cnt[:, None]).argmax(1)
-                yield d["doc_id"], _decode(pb, pe, offs, d["text"], bio_labels, ent_labels, bio_o)
+                yield d["doc_id"], decode(d, offs, bio_sum, ent_sum, cnt, record)
 
     def infer_batched(run_docs, *, record):
         results = {}
-        iterator = _results(run_docs)
+        iterator = _results(run_docs, record)
         if record:
             iterator = track(iterator, params, total=len(run_docs))
         for doc_id, spans in iterator:

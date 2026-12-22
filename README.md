@@ -1,5 +1,9 @@
 # deid-battery
 
+For the offline revision, start with the [Dutch terminal guide](docs/study_terminal.md)
+and [analysis definitions](docs/study.md). The revision uses a separate checkout
+and reads the existing evaluation without changing it.
+
 Research code accompanying the MedDeID manuscript. This repository is maintained
 separately from the production MedDeID suite and is intended to reproduce the
 paper's comparator runs and analyses.
