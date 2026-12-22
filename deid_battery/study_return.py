@@ -53,6 +53,8 @@ PARTS = {
     "grid",
     "grid_paired",
     "counts",
+    "coverage_core",
+    "coverage_annotation",
     "counts_core",
     "counts_annotation",
     "counts_paired",
@@ -266,6 +268,12 @@ def generate(root, labels=False):
             contrasts("counts_" + level, main[level])
         contrasts("counts_paired", main["sensitivity"])
     else:
+        if "coverage.json" in done["reports"]:
+            coverage = report("coverage.json")
+            for level in ("core", "annotation"):
+                for name, s in coverage[level]["systems"].items():
+                    rates("coverage_" + level, name, s)
+                contrasts("coverage_" + level, coverage[level])
         contrasts("paired", report("paired.json"))
         replacements(report("replacements.json"))
         if "stages.json" in done["reports"]:

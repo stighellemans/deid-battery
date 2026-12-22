@@ -107,7 +107,7 @@ class Benchmark:
             results[key] = spans
         return results
 
-    def score(self, predictions):
+    def score(self, predictions, *, coverage=None):
         if predictions.keys() != self.docs.keys():
             raise ValueError("Incomplete predictions")
         groups = defaultdict(Counter)
@@ -120,6 +120,7 @@ class Benchmark:
                 b, e = bounds(span, text)
                 predicted[b:e] = True
             flags = set()
+            note = Counter()
             recall_total = recall_hit = 0
             for label, b, e, core in self.targets[key]:
                 annotated[b:e] = True
@@ -133,6 +134,9 @@ class Benchmark:
                 recall_total += total
                 recall_hit += hit
                 for mode, (total, hit) in metrics.items():
+                    if coverage is not None and total:
+                        note[mode, "eligible"] += 1
+                        note[mode, "full"] += int(hit == total)
                     for group in {"all", label, label.split(":")[0]}:
                         k = (mode, group)
                         c = groups[k]
@@ -147,6 +151,13 @@ class Benchmark:
                         flags.add((k, "eligible_notes"))
                         if hit < total:
                             flags.add((k, "affected_notes"))
+            if coverage is not None:
+                # A note with no eligible targets stays in the note denominator.
+                row = []
+                for mode in ("core", "annotation"):
+                    full, eligible = note[mode, "full"], note[mode, "eligible"]
+                    row.extend((full, eligible, int(full < eligible), 1))
+                coverage.append(row)
             for k, flag in flags:
                 groups[k][flag] += 1
             # Precision and redaction count unique positions, even for nested spans.

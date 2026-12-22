@@ -138,3 +138,28 @@ def test_external_nested_gold_counts_each_recall_target_but_unique_precision(tmp
         "denominator": 2,
         "estimate": 1.0,
     }
+
+
+def test_paired_note_intervals_without_identifiers(tmp_path):
+    from deid_battery.study_terminal import coverage_report
+
+    bench = fixture(tmp_path)
+    a = {"private": [{"begin": 0, "end": 3}, {"begin": 4, "end": 5}], "negative": []}
+    b = {"private": [], "negative": []}
+    data = coverage_report(bench, [("synthetic", a), ("uza", b), ("matched", a)])
+    assert "private" not in json.dumps(data)
+    assert "negative" not in json.dumps(data)
+    core = data["core"]["systems"]["synthetic@meta"]["rates"]
+    assert core["complete_entities"]["numerator"] == 3
+    assert core["complete_entities"]["estimate"] == 1
+    assert core["notes_with_misses"]["estimate"] == 0
+    assert core["notes_with_misses"]["denominator"] == 2
+    assert (
+        data["annotation"]["systems"]["synthetic@meta"]["rates"]["notes_with_misses"][
+            "estimate"
+        ]
+        == 0.5
+    )
+    pairs = data["core"]["bootstrap"]["contrasts"]
+    assert len(pairs) == 6 and pairs[1]["difference"] == -0.5
+    assert pairs[1]["valid_draws"] == 10000

@@ -191,6 +191,31 @@ def capture(view, scores, models, encoder, say, *, full):
         )
 
 
+def coverage_report(bench, sources):
+    """Pointwise paired intervals for complete entities and notes with any miss."""
+    import numpy as np
+
+    from .study_counts import summarize
+
+    matrices = {}
+    for model, predictions in sources:
+        rows = []
+        bench.score(predictions, coverage=rows)
+        matrices[model + "@meta"] = np.asarray(rows, dtype=np.int64)
+    pairs = [("synthetic@meta", "uza@meta")]
+    if "matched@meta" in matrices:
+        pairs.extend(("matched@meta", name + "@meta") for name in DUTCH)
+    report = {"documents": len(bench.docs)}
+    for offset, level in ((0, "core"), (4, "annotation")):
+        report[level] = summarize(
+            {name: m[:, offset : offset + 4] for name, m in matrices.items()},
+            ["complete_entities", "notes_with_misses"],
+            pairs,
+            10000,
+        )
+    return report
+
+
 def extra_reports(view, private, output, site, full, infer, say, non_pii):
     from . import study, study_curve, study_replacements
     from .schema import write_by_doc
@@ -242,6 +267,11 @@ def extra_reports(view, private, output, site, full, infer, say, non_pii):
             ]
         )
 
+    say("Dekking per entiteit en per nota")
+    study.write_report(
+        output / "coverage.json",
+        coverage_report(bench, ((m, bench.predictions(p)) for m, p in paths.items())),
+    )
     say("Gepaarde intervallen")
     paired(DUTCH, [DUTCH], 9, "paired.json")
     if full:
