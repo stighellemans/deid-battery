@@ -7,8 +7,8 @@ cd -- "$(dirname -- "$0")"
 if [[ ! -d deid_battery && -d ../deid_battery ]]; then cd ..; fi
 cd -P -- "$PWD"
 case "${1:-check}" in
-  check|saved|counts|curve|full) mode="${1:-check}" ;;
-  *) echo "Gebruik bash scripts/study_terminal.sh check, saved, counts, curve of full."; exit 2 ;;
+  check|saved|counts|curve|full|prepare|pack|combine) mode="${1:-check}" ;;
+  *) echo "Gebruik bash scripts/study_terminal.sh check, saved, counts, curve, full, prepare, pack of combine."; exit 2 ;;
 esac
 site="${DEID_SITE:-hospital}"
 case "$site" in
@@ -17,11 +17,15 @@ case "$site" in
   synthetic) root="${DEID_ROOT:?Stel DEID_ROOT in op de synthetische testmap.}" ;;
   *) echo "Onbekende testset."; exit 2 ;;
 esac
-if [[ $# -gt 1 || "$root" != /* ]]; then
+tables=0
+case "$mode" in
+  prepare|pack|combine) tables=1 ;;
+esac
+if [[ $tables == 0 && ( $# -gt 1 || "$root" != /* ) ]]; then
   echo "Gebruik één opdracht en een absoluut pad in DEID_ROOT."
   exit 2
 fi
-if [[ ! -d "$root" ]]; then echo "Bronmap ontbreekt. Controleer DEID_ROOT."; exit 2; fi
+if [[ $tables == 0 && ! -d "$root" ]]; then echo "Bronmap ontbreekt. Controleer DEID_ROOT."; exit 2; fi
 py="${DEID_PYTHON:-$root/.venv/bin/python}"
 if [[ ! -x "$py" && -z "${DEID_PYTHON:-}" ]]; then py="$(command -v python3 || true)"; fi
 if [[ "$py" != /* || ! -x "$py" ]]; then echo "Controleer DEID_PYTHON."; exit 2; fi
@@ -47,6 +51,7 @@ if ! "$py" -c 'import sys; assert sys.version_info >= (3,10); import numpy, yaml
   echo "Controleer DEID_PYTHON, Python 3.10+, NumPy en PyYAML."
   exit 2
 fi
+if [[ $tables == 1 ]]; then exec "$py" -m deid_battery.study_return "$@"; fi
 if [[ -d "$assets/robbert-config" ]]; then DEID_ENCODER="${DEID_ENCODER:-$assets/robbert-config}"; fi
 if [[ -f "$assets/matched.pt" ]]; then DEID_MATCHED="${DEID_MATCHED:-$assets/matched.pt}"; fi
 args=(--site "$site" --root "$root")

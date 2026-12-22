@@ -78,3 +78,36 @@ Elke opdracht met berekeningen toont een willekeurige werkmap onder `~/meddeid-r
 ## Gescheiden huisartsomgeving
 
 De huisarts-VM gebruikte Google Cloud via IAP. Op die VM kan dezelfde codeversie met `DEID_SITE=primary-care bash scripts/study_terminal.sh check` worden gebruikt, gevolgd door saved of counts. Bronpad standaard `$HOME/Desktop/deid-battery`. Gebruik voor deze heranalyse alleen daar toegelaten bestanden. Neem de klinische UZA-gewichten nooit mee. Stop de huisarts-VM na gebruik en controleer de status TERMINATED.
+
+## 5. Eén gecontroleerde tabel per testset terugbrengen
+
+Kies de map van één voltooide opdracht. Geef de voorkeur aan full wanneer die volledig is. Gebruik saved wanneer alleen de bestaande voorspellingen kunnen worden geëvalueerd. Counts heeft een beperktere reeks maten. Stel in dezelfde terminal het exacte pad uit de melding Lokale uitvoer in. De letters XXXXXXXX hieronder zijn een voorbeeld.
+
+```bash
+run="$HOME/meddeid-revision-results/hospital-full-XXXXXXXX"
+bash scripts/study_terminal.sh prepare "$run"
+```
+
+Open in die map de nieuw aangemaakte CSV lokaal. Controleer de testset, het aantal documenten, de aanwezige modellen, de referentiecontrole in done.json, ontbrekende vergelijkingsmodellen en eventuele kleine aantallen. De standaardtabel bevat geen onderverdeling per label. Als resultaten per label nodig en toegestaan zijn, voeg dan bij prepare en pack telkens `--labels` toe en beoordeel die aparte tabel. Bij twijfel blijft het bestand binnen de VM.
+
+Verpak de tabel pas na de controle. Deze opdracht weigert een afwijking tussen de tabel en het lokale rapport. Ze verstuurt niets.
+
+```bash
+bash scripts/study_terminal.sh pack "$run"
+```
+
+Alleen de vrijgegeven zip, bijvoorbeeld hospital-full.zip, mag via het voor deze testset toegestane kanaal naar de analysecomputer. Gebruik Google Drive alleen als de afspraken van de betreffende instelling dat toestaan. De zip bevat uitsluitend results.csv. De controle op bestandstype, kolommen en toegelaten waarden vervangt de lokale vrijgave niet. Bewaar geen VM-uitvoermap op Drive.
+
+### Op de analysecomputer
+
+Voer dit uit vanuit dezelfde codeversie met de analyseomgeving en dezelfde schemaversie. Geef de bestanden met hun eigenlijke namen op. Combine accepteert één archief per testset en schrijft een nieuw bestand. Het controleert de structuur en oorspronkelijke kerntellingen opnieuw. Het behoudt afzonderlijke uitkomsten per testset en berekent geen gepoolde maat.
+
+```bash
+bash scripts/study_terminal.sh combine \
+  "$retour/hospital-full.zip" "$retour/primary-care-saved.zip" \
+  "$retour/synthetic-full.zip" --output "$retour/overzicht.csv"
+```
+
+- `site` is de testset. `model` geeft de trainingsbron en verwerkingsstap aan. `synthetic@meta` is het volledige synthetische model met regels en metadata. `matched@meta` is het kleinere synthetische model. `uza@meta` is het klinische model.
+- `estimate` bevat voor prestaties een fractie, voor entiteiten en vervangingen een telling en bij een ingevulde `reference` het verschil model min referentie. Vermenigvuldig de verschillen tussen fracties met 100 voor procentpunten. Een lege cel betekent niet beschikbaar.
+- `low95` en `high95` zijn puntgewijze grenzen. `sim_*` zijn simultane grenzen voor de betrokken vergelijkingsreeks. `bonf_*` hoort bij de gevoeligheidsanalyse met Bonferroni. `bh_p` is de verkennende Benjamini–Hochberg-correctie binnen de reeks. Bij `grid_paired` beschrijven `shift` en `reference_shift` de twee detectorinstellingen.
