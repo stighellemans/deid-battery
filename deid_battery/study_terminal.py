@@ -162,8 +162,69 @@ def preflight(view, info, site):
     return sizes[1]
 
 
-def capture(view, scores, models, encoder, say, *, full):
-    for name in (*DUTCH, "matched") if full else DUTCH:
+def reuse_curve(source, site, view, scores, models):
+    """Reuse only a completed local CPU pair. The new run recomputes all reports."""
+    from .study_scores import digest
+    from .study_site import SITES
+
+    area = Path.home() / "meddeid-revision-results"
+    if (
+        source.is_symlink()
+        or source.resolve().parent != area.resolve()
+        or not source.name.startswith(site + "-curve-")
+    ):
+        raise ValueError("unexpected source")
+
+    def local_file(path):
+        if not path.is_file() or path.is_symlink():
+            raise ValueError("missing or redirected file")
+        return path
+
+    done = json.loads(local_file(source / "done.json").read_text())
+    if (
+        done["mode"] != "curve"
+        or done["site"] != site
+        or done["notes"] != SITES[site]
+        or "grid.json" not in done["reports"]
+    ):
+        raise ValueError("incomplete curve")
+    for folder in (source / "private", source / "private/scores", source / "review"):
+        if folder.is_symlink():
+            raise ValueError("redirected source")
+    grid = local_file(source / "review/grid.json")
+    input_hash = digest(view / "input.jsonl")
+    for name in DUTCH:
+        folder = source / "private/scores" / name
+        if folder.is_symlink():
+            raise ValueError("redirected scores")
+        meta = json.loads(local_file(folder / "run.json").read_text())
+        required = {
+            "format": 1,
+            "documents": SITES[site],
+            "device": "cpu",
+            "max_length": 512,
+            "overlap": 64,
+            "batch_size": 8,
+            "encoder_files": TOKENIZER,
+            "checkpoint_sha256": digest(models[name]),
+            "input_sha256": input_hash,
+            "scores_sha256": digest(local_file(folder / "scores.jsonl")),
+        }
+        if any(meta.get(k) != v for k, v in required.items()):
+            raise ValueError("incompatible scores")
+        local_file(folder / "raw.jsonl")
+    # Keep one private set of scores. Only the two expected subfolders are linked.
+    scores.mkdir(mode=0o700)
+    for name in DUTCH:
+        (scores / name).symlink_to(
+            (source / "private/scores" / name).resolve(), target_is_directory=True
+        )
+    return json.loads(grid.read_text())
+
+
+def capture(view, scores, models, encoder, say, *, full, reused=False):
+    names = () if reused else DUTCH
+    for name in (*names, "matched") if full else names:
         say("CPU " + name)
         subprocess.run(
             [
@@ -309,6 +370,9 @@ def execute(args, say):
         say("Geen bronmap. Controleer DEID_ROOT.")
         return 2
     mode = args.mode
+    if args.reuse_curve is not None and mode != "full":
+        say("Een voorgaande drempelproef kan alleen bij full worden opgegeven.")
+        return 2
     infer = mode in ("full", "curve")
     if infer and site == "primary-care":
         say("Alleen heranalyse op de huisarts-VM met dit pakket.")
@@ -382,8 +446,20 @@ def execute(args, say):
             study.write_report(output / "counts.json", counts)
         else:
             scores = private / "scores"
+            reuse = args.reuse_curve is not None
+            if reuse:
+                say("Controle van de eerdere CPU-scores")
+                prior_grid = reuse_curve(args.reuse_curve, site, view, scores, models)
             if infer:
-                capture(view, scores, models, encoder, say, full=mode == "full")
+                capture(
+                    view,
+                    scores,
+                    models,
+                    encoder,
+                    say,
+                    full=mode == "full",
+                    reused=reuse,
+                )
             say("Heranalyse en controle van de oorspronkelijke cijfers")
             study_site.main(
                 [
@@ -408,6 +484,10 @@ def execute(args, say):
             extra_reports(
                 view, private, output, site, mode == "full", infer, say, non_pii
             )
+            if reuse:
+                if json.loads((output / "grid.json").read_text()) != prior_grid:
+                    raise ValueError("recomputed grid differs")
+                say("De volledige drempelvergelijking is identiek.")
         incomplete = [
             m
             for m in study_site.MODELS
@@ -428,6 +508,7 @@ def execute(args, say):
                 "reports": sorted(p.name for p in output.glob("*.json")),
                 "missing_final": incomplete if mode != "counts" else None,
                 "bootstrap_reference": info["bootstrap"],
+                "reused_curve": args.reuse_curve is not None,
             },
         )
         say("Klaar. Controleer review binnen de VM. Geen automatische export.")
@@ -463,6 +544,7 @@ def main():
         parser.add_argument("--root", type=Path, required=True)
         parser.add_argument("--encoder", type=Path)
         parser.add_argument("--matched", type=Path)
+        parser.add_argument("--reuse-curve", type=Path)
         try:
             return execute(parser.parse_args(), say)
         except (KeyboardInterrupt, SystemExit):

@@ -21,7 +21,14 @@ tables=0
 case "$mode" in
   prepare|pack|combine) tables=1 ;;
 esac
-if [[ $tables == 0 && ( $# -gt 1 || "$root" != /* ) ]]; then
+reuse=()
+if [[ "$mode" == full && $# == 2 && "$2" == /* ]]; then
+  reuse=(--reuse-curve "$2")
+elif [[ $tables == 0 && $# -gt 1 ]]; then
+  echo "Alleen full accepteert een absoluut pad naar een voltooide drempelproef."
+  exit 2
+fi
+if [[ $tables == 0 && "$root" != /* ]]; then
   echo "Gebruik één opdracht en een absoluut pad in DEID_ROOT."
   exit 2
 fi
@@ -55,6 +62,7 @@ if [[ $tables == 1 ]]; then exec "$py" -m deid_battery.study_return "$@"; fi
 if [[ -d "$assets/robbert-config" ]]; then DEID_ENCODER="${DEID_ENCODER:-$assets/robbert-config}"; fi
 if [[ -f "$assets/matched.pt" ]]; then DEID_MATCHED="${DEID_MATCHED:-$assets/matched.pt}"; fi
 args=(--site "$site" --root "$root")
+if [[ ${#reuse[@]} -gt 0 ]]; then args+=("${reuse[@]}"); fi
 if [[ -n "${DEID_ENCODER:-}" ]]; then args+=(--encoder "$DEID_ENCODER"); fi
 if [[ -n "${DEID_MATCHED:-}" ]]; then args+=(--matched "$DEID_MATCHED"); fi
 exec "$py" -m deid_battery.study_terminal "$mode" "${args[@]}"

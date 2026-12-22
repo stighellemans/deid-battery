@@ -65,6 +65,17 @@ Als de juiste gewichten beschikbaar zijn, kies daarna **één** van deze opdrach
 
 Beide opdrachten controleren ook de uitkomsten uit de oorspronkelijke proef. De aanvullende vergelijking van de naamvariaties onder R3.4 valt hierbuiten. Laat de terminal open tot de melding Klaar. Code 0 betekent voltooid. Na een onderbreking maakt een nieuwe opdracht een nieuwe map.
 
+### Een afgeronde drempelproef uitbreiden
+
+Is het synthetische pakket pas na de start van curve beschikbaar? Wacht op de melding Klaar en geef het absolute pad van die voltooide curve mee aan full. Vervang XXXXXXXX door het achtervoegsel van de gekozen run op dezelfde machine.
+
+```bash
+curve="$HOME/meddeid-revision-results/hospital-curve-XXXXXXXX"
+bash scripts/study_terminal.sh full "$curve"
+```
+
+Dit hergebruikt de twee lokale CPU-scores na controle van de testset, invoer, modelgewichten, tokenizer, vensterinstellingen en scorebestanden. Alleen de extra detector draait opnieuw. De analyse berekent alle rapporten in een nieuwe map en vereist dat de volledige drempelvergelijking identiek is voordat done.json wordt geschreven. De twee sets scores blijven via verwijzingen binnen de VM. Houd beide mappen daar intact zolang de resultaten nodig zijn. Bij een onvolledige of afwijkende bron stopt de opdracht. Gebruik de gewone full zonder extra argument voor een volledig nieuwe berekening.
+
 ## 4. Resultaten controleren en afsluiten
 
 Elke opdracht met berekeningen toont een willekeurige werkmap onder `~/meddeid-revision-results`. Alleen het bestand **done.json direct in die map** bevestigt voltooiing. Een summary.json onder review is een tussenstap. Bij een fout blijft de bestaande bron onaangeroerd. Deel voor hulp alleen de vaste statusmelding en de naam van de stap.

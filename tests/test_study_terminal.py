@@ -111,3 +111,75 @@ def test_curve_only_runs_original_pair(tmp_path, monkeypatch, full):
     monkeypatch.setattr(vm.subprocess, "run", record)
     vm.capture(tmp_path, tmp_path, models, tmp_path, lambda _: None, full=full)
     assert tuple(seen) == expected
+
+
+def test_reuse_only_completed_same_site_cpu_pair(tmp_path, monkeypatch):
+    import json
+
+    from deid_battery.study_scores import digest
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    curve = tmp_path / "meddeid-revision-results/synthetic-curve-test"
+    (curve / "review").mkdir(parents=True)
+    (curve / "review/grid.json").write_text('{"documents":300}')
+    (tmp_path / "input.jsonl").write_text("placeholder")
+    models = {name: tmp_path / name for name in (*vm.DUTCH, "matched")}
+    for name in vm.DUTCH:
+        d = curve / "private/scores" / name
+        d.mkdir(parents=True)
+        models[name].write_text(name)
+        (d / "scores.jsonl").write_text("placeholder")
+        (d / "raw.jsonl").touch()
+        (d / "run.json").write_text(
+            json.dumps(
+                {
+                    "format": 1,
+                    "documents": 300,
+                    "device": "cpu",
+                    "max_length": 512,
+                    "overlap": 64,
+                    "batch_size": 8,
+                    "encoder_files": vm.TOKENIZER,
+                    "input_sha256": digest(tmp_path / "input.jsonl"),
+                    "scores_sha256": digest(d / "scores.jsonl"),
+                    "checkpoint_sha256": digest(models[name]),
+                }
+            )
+        )
+
+    def link(dest):
+        return vm.reuse_curve(curve, "synthetic", tmp_path, tmp_path / dest, models)
+
+    with pytest.raises(ValueError, match="missing or redirected"):
+        link("missing")
+    done = {"mode": "curve", "notes": 300, "reports": ["grid.json"], "site": "hospital"}
+    (curve / "done.json").write_text(json.dumps(done))
+    with pytest.raises(ValueError):
+        link("other")
+    done["site"] = "synthetic"
+    (curve / "done.json").write_text(json.dumps(done))
+    assert link("scores") == {"documents": 300}
+    assert (tmp_path / "scores/uza").samefile(curve / "private/scores/uza")
+    seen = []
+    monkeypatch.setattr(vm.subprocess, "run", lambda args, **kw: seen.append(args[-1]))
+    vm.capture(
+        tmp_path,
+        tmp_path / "scores",
+        models,
+        tmp_path,
+        lambda _: None,
+        full=True,
+        reused=True,
+    )
+    assert seen == [str(tmp_path / "scores/matched")]
+    for path in [
+        tmp_path / "input.jsonl",
+        models["uza"],
+        curve / "private/scores/synthetic/scores.jsonl",
+    ]:
+        original = path.read_bytes()
+        path.write_text("changed")
+        with pytest.raises(ValueError):
+            link("stale")
+        path.write_bytes(original)
+    assert not (tmp_path / "stale").exists()
