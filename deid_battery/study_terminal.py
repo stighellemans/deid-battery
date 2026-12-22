@@ -162,8 +162,8 @@ def preflight(view, info, site):
     return sizes[1]
 
 
-def capture(view, scores, models, encoder, say):
-    for name in (*DUTCH, "matched"):
+def capture(view, scores, models, encoder, say, *, full):
+    for name in (*DUTCH, "matched") if full else DUTCH:
         say("CPU " + name)
         subprocess.run(
             [
@@ -353,7 +353,7 @@ def execute(args, say):
         else:
             scores = private / "scores"
             if infer:
-                capture(view, scores, models, encoder, say)
+                capture(view, scores, models, encoder, say, full=mode == "full")
             say("Heranalyse en controle van de oorspronkelijke cijfers")
             study_site.main(
                 [

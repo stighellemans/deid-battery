@@ -97,3 +97,17 @@ def test_terminal_no_patient_output_or_partial_success(tmp_path):
         assert not list(tmp_path.rglob("done.json"))
         if mode == "check":
             assert "Inventaris klaar" in result.stdout
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_curve_only_runs_original_pair(tmp_path, monkeypatch, full):
+    expected = (*vm.DUTCH, "matched") if full else vm.DUTCH
+    seen = []
+    models = {k: tmp_path / k for k in expected}
+
+    def record(args, **kwargs):
+        seen.append(Path(args[args.index("--checkpoint") + 1]).name)
+
+    monkeypatch.setattr(vm.subprocess, "run", record)
+    vm.capture(tmp_path, tmp_path, models, tmp_path, lambda _: None, full=full)
+    assert tuple(seen) == expected
